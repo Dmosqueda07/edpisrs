@@ -9,48 +9,38 @@
         </select>
     </div>
 
-    @if ($requests->isEmpty())
-        <div class="rounded-lg bg-white p-8 text-center shadow-sm sm:rounded-lg">
-            <p class="text-gray-700">You have not submitted any IT support requests yet.</p>
-            <a href="{{ route('it-support-requests.create') }}" class="mt-3 inline-block font-medium text-blue-700 hover:text-blue-900">
-                Submit your first request
-            </a>
-        </div>
-    @else
-        <div class="overflow-x-auto rounded-lg bg-white shadow-sm sm:rounded-lg">
-            <table class="min-w-full divide-y divide-gray-200">
-                <thead class="bg-gray-50">
-                    <tr>
-                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Reference</th>
-                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Request</th>
-                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Status</th>
-                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Submitted</th>
-                        <th scope="col" class="px-6 py-3"><span class="sr-only">View request</span></th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-200 bg-white">
-                    @foreach ($requests as $supportRequest)
-                        @php($requestUrl = route('it-support-requests.show', $supportRequest))
-                        <tr tabindex="0" data-request-modal-url="{{ $requestUrl }}" class="cursor-pointer transition-colors hover:bg-blue-50 focus-within:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500">
-                            <td class="whitespace-nowrap px-6 py-4 text-sm font-medium text-gray-900">{{ $supportRequest->ticket_no }}</td>
-                            <td class="px-6 py-4 text-sm text-gray-700">
-                                <span class="block font-medium text-gray-900">{{ $supportRequest->summary ?: $supportRequest->support_type }}</span>
-                                <span class="mt-1 block text-xs text-gray-500">{{ $supportRequest->support_type }}</span>
-                            </td>
-                            <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-700">{{ \Illuminate\Support\Str::headline($supportRequest->status->value) }}</td>
-                            <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-700">{{ $supportRequest->created_at->format('M j, Y g:i A') }}</td>
-                            <td class="whitespace-nowrap px-6 py-4 text-right text-sm">
-                                <a href="{{ $requestUrl }}" data-request-modal-trigger wire:navigate class="font-medium text-blue-700 hover:text-blue-900">View</a>
-                            </td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
+    <div wire:loading wire:target="status" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        @foreach (range(1, 6) as $skeleton)
+            <div class="flex min-h-[210px] animate-pulse flex-col rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+                <div class="flex justify-between"><div class="h-4 w-24 rounded bg-gray-200"></div><div class="h-5 w-16 rounded-full bg-gray-200"></div></div>
+                <div class="mt-5 h-4 w-5/6 rounded bg-gray-200"></div><div class="mt-2 h-4 w-3/5 rounded bg-gray-200"></div>
+                <div class="mt-5 h-3 w-2/5 rounded bg-gray-200"></div><div class="mt-2 h-3 w-1/3 rounded bg-gray-200"></div>
+                <div class="mt-auto border-t border-gray-100 pt-3"><div class="h-7 w-32 rounded-full bg-gray-200"></div></div>
+            </div>
+        @endforeach
+    </div>
 
-        <div class="px-1 py-2">{{ $requests->links() }}</div>
-    @endif
-
+    <div wire:loading.remove wire:target="status">
+        @if ($requests->isEmpty())
+            <div class="rounded-lg border border-gray-200 bg-white p-8 text-center shadow-sm">
+                @if ($status === '')
+                    <p class="text-gray-700">You have not submitted any IT support requests yet.</p>
+                    <a href="{{ route('it-support-requests.create') }}" class="mt-3 inline-block font-medium text-blue-700 hover:text-blue-900">Submit your first request</a>
+                @else
+                    <p class="font-medium text-gray-900">No requests match this status.</p>
+                    <p class="mt-1 text-sm text-gray-500">Choose another status or submit a new request.</p>
+                    <a href="{{ route('it-support-requests.create') }}" class="mt-3 inline-block text-sm font-medium text-blue-700 hover:text-blue-900">Submit a request</a>
+                @endif
+            </div>
+        @else
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                @foreach ($requests as $supportRequest)
+                    <x-ticket-card :supportRequest="$supportRequest" :overdue="in_array($supportRequest->status, [\App\Enums\ItSupportRequestStatus::Submitted, \App\Enums\ItSupportRequestStatus::Assigned, \App\Enums\ItSupportRequestStatus::InProgress, \App\Enums\ItSupportRequestStatus::OnHold], true) && \Illuminate\Support\Carbon::parse($supportRequest->requested_at ?? $supportRequest->created_at)->lt($overdueCutoff)" :type-name="$supportRequest->support_type" />
+                @endforeach
+            </div>
+            <div class="mt-4 px-1 py-2">{{ $requests->links() }}</div>
+        @endif
+    </div>
     <div id="request-detail-dialog" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-gray-950/60 p-4 opacity-0 transition-opacity duration-150" aria-hidden="true">
         <section class="flex h-[85vh] max-h-[85vh] w-[92vw] max-w-[640px] flex-col overflow-hidden rounded-xl bg-white opacity-0 shadow-2xl transition-opacity duration-150" role="dialog" aria-modal="true" aria-labelledby="request-modal-ticket">
             <header class="shrink-0 border-b border-gray-200 px-5 py-4">

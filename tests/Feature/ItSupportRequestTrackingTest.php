@@ -41,6 +41,7 @@ it('lists only the signed-in employee requests in the Livewire table', function 
         ->assertSee('id="request-detail-dialog"', false)
         ->assertSee('items-center justify-center bg-gray-950/60', false)
         ->assertSee('h-[85vh] max-h-[85vh] w-[92vw] max-w-[640px]', false)
+        ->assertSee('grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3', false)
         ->assertSee('opacity-0 transition-opacity duration-150', false)
         ->assertSee('Cancel this request?')
         ->assertSee('This stops work on the request.')

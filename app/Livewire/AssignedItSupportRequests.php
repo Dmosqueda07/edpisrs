@@ -33,7 +33,7 @@ class AssignedItSupportRequests extends Component
         ]);
 
         $query = SupportRequest::query()
-            ->with(['requester'])
+            ->with(['requester', 'technician', 'requestType'])->withCount('attachments')
             ->where('assigned_technician_id', auth()->id())
             ->when($this->status !== '', fn ($query) => $query->where('status', $this->status));
 

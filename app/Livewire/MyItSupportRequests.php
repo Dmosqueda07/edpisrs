@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Enums\ItSupportRequestStatus;
+use App\Services\RequestOverdueQuery;
 use Illuminate\Contracts\View\View;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Url;
@@ -21,7 +22,7 @@ class MyItSupportRequests extends Component
         $this->resetPage();
     }
 
-    public function render(): View
+    public function render(RequestOverdueQuery $overdueQuery): View
     {
         $user = auth()->user();
 
@@ -32,12 +33,13 @@ class MyItSupportRequests extends Component
         ]);
 
         return view('livewire.my-it-support-requests', [
-            'requests' => $user->itSupportRequests()
+            'requests' => $user->itSupportRequests()->with(['technician', 'requestType'])->withCount('attachments')
                 ->when($this->status !== '', fn ($query) => $query->where('status', $this->status))
                 ->orderByRaw('COALESCE(requested_at, created_at) ASC')
                 ->orderBy('requests_id')
                 ->paginate(10)
                 ->withQueryString(),
+            'overdueCutoff' => $overdueQuery->cutoff(),
         ]);
     }
 }

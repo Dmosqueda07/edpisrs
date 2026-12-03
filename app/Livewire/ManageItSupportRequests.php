@@ -132,7 +132,7 @@ class ManageItSupportRequests extends Component
             ->pluck('request_count', 'status')
             ->map(fn ($count): int => (int) $count);
 
-        $query->with(['technician', 'requestType'])
+        $query->with(['technician', 'requestType'])->withCount('attachments')
             ->when($validated['status'] ?? null, fn ($query, string $status) => $query->where('support_requests.status', $status));
 
         $query->orderByRaw('COALESCE(requested_at, created_at) ASC')->orderBy('requests_id');

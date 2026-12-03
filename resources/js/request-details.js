@@ -250,7 +250,7 @@ const initializeRequestDetails = () => {
         const trigger = event.target.closest('[data-request-modal-trigger]');
         if (trigger) {
             event.preventDefault();
-            openModal(trigger.closest('tr[data-request-modal-url]'));
+            openModal(trigger.closest('[data-request-modal-url]'));
             return;
         }
         if (event.target.closest('a,button')) return;

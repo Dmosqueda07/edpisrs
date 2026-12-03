@@ -113,74 +113,35 @@
         @endif
     </section>
 
-    <section id="request-queue-results" role="tabpanel" class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm" aria-label="Request results">
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200">
-                <thead class="bg-gray-50">
-                    <tr>
-                        <th scope="col" class="whitespace-nowrap px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Ticket</th>
-                        <th scope="col" class="min-w-64 px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Request</th>
-                        <th scope="col" class="whitespace-nowrap px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Technician</th>
-                        <th scope="col" class="whitespace-nowrap px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Age</th>
-                        <th scope="col" class="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wider text-gray-500"><span class="sr-only">Actions</span></th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-200 bg-white">
-                    @forelse ($requests as $supportRequest)
-                            @php
-                                $requestIsOverdue = in_array($supportRequest->status, [
-                                    \App\Enums\ItSupportRequestStatus::Submitted,
-                                    \App\Enums\ItSupportRequestStatus::Assigned,
-                                    \App\Enums\ItSupportRequestStatus::InProgress,
-                                    \App\Enums\ItSupportRequestStatus::OnHold,
-                                ], true) && \Carbon\Carbon::parse($supportRequest->requested_at ?? $supportRequest->created_at)->lt($overdueCutoff);
-                                $requestTitle = filled($supportRequest->summary)
-                                    ? $supportRequest->summary
-                                    : $supportRequest->support_type;
-                                $requestTypeName = $supportRequest->requestType?->name ?? $supportRequest->support_type;
-                            @endphp
-                            <tr tabindex="0" data-request-modal-url="{{ route('it-support-requests.show', $supportRequest) }}" wire:key="support-request-{{ $supportRequest->getKey() }}"
-                                class="cursor-pointer transition-colors hover:bg-blue-50 focus-within:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500">
-                                <td class="whitespace-nowrap px-5 py-4 text-sm font-semibold text-gray-900">{{ $supportRequest->ticket_no }}</td>
-                                <td class="px-5 py-4 text-sm">
-                                    <span class="block font-medium text-gray-900">{{ $requestTitle }}</span>
-                                    <span class="mt-1 block text-xs text-gray-500">
-                                        {{ $requestTypeName }}
-                                        <span aria-hidden="true">·</span> {{ $supportRequest->requester_name }}
-                                        <span aria-hidden="true">·</span> {{ $supportRequest->division }}
-                                    </span>
-                                </td>
-                                <td class="whitespace-nowrap px-5 py-4 text-sm text-gray-700">{{ $supportRequest->technician?->full_name ?? 'Unassigned' }}</td>
-                                <td class="whitespace-nowrap px-5 py-4 text-sm text-gray-700">
-                                    {{ $supportRequest->requested_at->diffForHumans() }}
-                                    @if ($requestIsOverdue)
-                                        <span class="mt-1 block text-xs font-semibold text-red-700">Overdue</span>
-                                    @endif
-                                </td>
-                                <td class="whitespace-nowrap px-5 py-4 text-right">
-                                    @can('claim', $supportRequest)
-                                        <form method="POST" action="{{ route('edp.it-support-requests.claim', $supportRequest) }}">
-                                            @csrf
-                                            @method('PATCH')
-                                            <button type="submit" class="rounded-md border border-blue-200 px-3 py-1.5 text-sm font-medium text-blue-800 hover:bg-blue-50">
-                                                Claim
-                                            </button>
-                                        </form>
-                                    @endcan
-                                </td>
-                            </tr>
-                    @empty
-                        <tr>
-                            <td colspan="5" class="px-6 py-14 text-center">
-                                <p class="text-base font-medium text-gray-900">{{ $status === '' ? 'No requests to show.' : 'No requests in '.$currentStatusLabel.'.' }}</p>
-                                <p class="mt-1 text-sm text-gray-500">Try another status or adjust your filters.</p>
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
+    <section id="request-queue-results" role="tabpanel" aria-label="Request results">
+        <div wire:loading wire:target="status,search,requestType,division,technician,requestedFrom,requestedTo,overdue,clearFilters,toggleFilters" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            @foreach (range(1, 6) as $skeleton)
+                <div class="flex min-h-[210px] animate-pulse flex-col rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+                    <div class="flex justify-between"><div class="h-4 w-24 rounded bg-gray-200"></div><div class="h-5 w-16 rounded-full bg-gray-200"></div></div>
+                    <div class="mt-5 h-4 w-5/6 rounded bg-gray-200"></div><div class="mt-2 h-4 w-3/5 rounded bg-gray-200"></div>
+                    <div class="mt-5 h-3 w-2/5 rounded bg-gray-200"></div><div class="mt-2 h-3 w-1/3 rounded bg-gray-200"></div>
+                    <div class="mt-auto border-t border-gray-100 pt-3"><div class="h-7 w-32 rounded-full bg-gray-200"></div></div>
+                </div>
+            @endforeach
         </div>
-        <div class="border-t border-gray-200 px-5 py-4">{{ $requests->links() }}</div>
+
+        <div wire:loading.remove wire:target="status,search,requestType,division,technician,requestedFrom,requestedTo,overdue,clearFilters,toggleFilters">
+            @if ($requests->isEmpty())
+                <div class="rounded-lg border border-gray-200 bg-white p-8 text-center shadow-sm">
+                    <p class="text-base font-medium text-gray-900">{{ $status === '' ? 'No requests to show.' : 'No requests in '.$currentStatusLabel.'.' }}</p>
+                    <p class="mt-1 text-sm text-gray-500">Try another status or adjust your filters.</p>
+                </div>
+            @else
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    @foreach ($requests as $supportRequest)
+                        <x-ticket-card :supportRequest="$supportRequest"
+                             :type-name="$supportRequest->requestType?->name ?? $supportRequest->support_type"
+                            :overdue="in_array($supportRequest->status, [App\Enums\ItSupportRequestStatus::Submitted, App\Enums\ItSupportRequestStatus::Assigned, App\Enums\ItSupportRequestStatus::InProgress, App\Enums\ItSupportRequestStatus::OnHold], true) && Illuminate\Support\Carbon::parse($supportRequest->requested_at ?? $supportRequest->created_at)->lt($overdueCutoff)" />
+                    @endforeach
+                </div>
+                <div class="mt-4 px-1 py-2">{{ $requests->links() }}</div>
+            @endif
+        </div>
     </section>
 
     <div id="request-detail-dialog" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-gray-950/60 p-4 opacity-0 transition-opacity duration-150" aria-hidden="true">
