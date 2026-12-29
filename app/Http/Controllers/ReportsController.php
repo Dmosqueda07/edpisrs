@@ -30,7 +30,7 @@ class ReportsController extends Controller
         $technicianId = $validated['technician'] ?? null;
 
         $completed = SupportRequest::query()
-            ->with(['requestType:id,name', 'technician:user_id,first_name,last_name'])
+            ->with(['requestType:request_types_id,name', 'technician:user_id,first_name,last_name'])
             ->where('completed_at', '>=', $from)
             ->where('completed_at', '<', $until)
             ->when($technicianId, fn ($query) => $query->where('assigned_technician_id', $technicianId))
@@ -72,12 +72,28 @@ class ReportsController extends Controller
             $statusCounts[$status->value] = (int) ($statusRows->firstWhere('status', $status->value)->total ?? 0);
         }
 
-        $turnaroundRequests = (clone $base())->get(['request_types_id', 'assigned_technician_id', 'requested_at', 'assigned_at', 'completed_at']);
+        $turnaroundRequests = (clone $base())->get(['requests_id', 'request_types_id', 'assigned_technician_id', 'requested_at', 'assigned_at', 'completed_at']);
+        // Reopening overwrites assigned_at, so pickup times come from the ticket history.
+        // Tickets created before self-service claiming were logged as assigned or reassigned.
+        $pickups = DB::table('request_logs')
+            ->join('support_requests', 'request_logs.requests_id', '=', 'support_requests.requests_id')
+            ->whereIn('request_logs.action', ['claimed', 'assigned', 'reassigned'])
+            ->where('support_requests.requested_at', '>=', $from)
+            ->where('support_requests.requested_at', '<', $until)
+            ->select('request_logs.requests_id')
+            ->selectRaw('MIN(request_logs.created_at) AS first_pickup_at')
+            ->selectRaw('MAX(request_logs.created_at) AS last_pickup_at')
+            ->groupBy('request_logs.requests_id')
+            ->get()
+            ->keyBy('requests_id');
         $typeNames = RequestType::query()->pluck('name', 'request_types_id');
         $technicians = User::query()->whereIn('user_id', $turnaroundRequests->pluck('assigned_technician_id')->filter()->unique())
             ->get(['user_id', 'first_name', 'last_name'])->keyBy('user_id');
         $turnaround = ['types' => [], 'technicians' => []];
         foreach ($turnaroundRequests as $row) {
+            $pickup = $row->assigned_at ? $pickups->get($row->requests_id) : null;
+            $row->first_pickup_at = $pickup->first_pickup_at ?? $row->assigned_at;
+            $row->last_pickup_at = $pickup->last_pickup_at ?? $row->assigned_at;
             $typeName = $typeNames[$row->request_types_id] ?? 'Unknown type';
             $this->addDuration($turnaround['types'], $typeName, $row);
             $technicianName = $technicians[$row->assigned_technician_id]->full_name ?? 'Unassigned';
@@ -114,14 +130,15 @@ class ReportsController extends Controller
     {
         $groups[$key] ??= ['claim' => ['seconds' => 0, 'count' => 0], 'completion' => ['seconds' => 0, 'count' => 0]];
         $requested = $request->requested_at ? CarbonImmutable::parse($request->requested_at) : null;
-        $assigned = $request->assigned_at ? CarbonImmutable::parse($request->assigned_at) : null;
+        $firstPickup = $request->first_pickup_at ? CarbonImmutable::parse($request->first_pickup_at) : null;
+        $lastPickup = $request->last_pickup_at ? CarbonImmutable::parse($request->last_pickup_at) : null;
         $completed = $request->completed_at ? CarbonImmutable::parse($request->completed_at) : null;
-        if ($requested && $assigned && $assigned->greaterThanOrEqualTo($requested)) {
-            $groups[$key]['claim']['seconds'] += $requested->diffInSeconds($assigned);
+        if ($requested && $firstPickup && $firstPickup->greaterThanOrEqualTo($requested)) {
+            $groups[$key]['claim']['seconds'] += $requested->diffInSeconds($firstPickup);
             $groups[$key]['claim']['count']++;
         }
-        if ($assigned && $completed && $completed->greaterThanOrEqualTo($assigned)) {
-            $groups[$key]['completion']['seconds'] += $assigned->diffInSeconds($completed);
+        if ($lastPickup && $completed && $completed->greaterThanOrEqualTo($lastPickup)) {
+            $groups[$key]['completion']['seconds'] += $lastPickup->diffInSeconds($completed);
             $groups[$key]['completion']['count']++;
         }
     }

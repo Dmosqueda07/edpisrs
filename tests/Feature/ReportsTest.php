@@ -3,11 +3,13 @@
 use App\Enums\Division;
 use App\Enums\ItSupportRequestStatus;
 use App\Enums\Role;
-use App\Models\SupportRequest;
-use App\Models\RequestType;
 use App\Models\RequestLog;
+use App\Models\RequestType;
+use App\Models\SupportRequest;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
@@ -136,6 +138,82 @@ it('shows plain language turnaround averages per type and technician', function 
         ->assertOk()->assertSee('Submission to claim')->assertSee('Claim to completion')
         ->assertSee('1 day 3 hours')->assertSee('1 day 2 hours')->assertSee('Network support')->assertSee($technician->full_name);
 });
+
+it('loads the request type by its renamed primary key in accomplishment reports', function () {
+    $admin = reportAdmin();
+    $type = RequestType::factory()->create(['name' => 'Current type name']);
+    SupportRequest::factory()->create([
+        'request_types_id' => $type->getKey(),
+        'support_type' => 'Type name at submission',
+        'requested_at' => '2026-06-15 12:00:00',
+        'completed_at' => '2026-06-16 12:00:00',
+        'status' => ItSupportRequestStatus::Closed,
+    ]);
+
+    // SQLite reads an unknown quoted column as a string, so check the loaded relation, not just the status code.
+    $this->actingAs($admin)
+        ->get(route('reports.index', ['preset' => 'custom', 'start' => '2026-06-01', 'end' => '2026-06-30']))
+        ->assertOk()
+        ->assertViewHas('completed', fn ($completed): bool => $completed->sole()->requestType?->name === 'Current type name');
+});
+
+it('keeps the original claim time in turnaround averages after a ticket is reopened', function () {
+    Notification::fake();
+    $requester = User::factory()->create();
+    $technician = User::factory()->create(['division' => Division::EDP, 'role' => Role::Staff]);
+    $type = RequestType::factory()->create(['name' => 'Network support']);
+
+    try {
+        Carbon::setTestNow('2026-06-10 00:00:00');
+        $supportRequest = SupportRequest::factory()->for($requester, 'requester')->create(['request_types_id' => $type->getKey()]);
+
+        Carbon::setTestNow('2026-06-10 01:00:00');
+        $this->actingAs($technician)->patch(route('edp.it-support-requests.claim', $supportRequest))->assertRedirect();
+        $this->patch(route('it-support-requests.start', $supportRequest))->assertRedirect();
+        $this->patch(route('it-support-requests.resolve', $supportRequest), ['resolution_notes' => 'First fix.'])->assertRedirect();
+
+        Carbon::setTestNow('2026-06-12 01:00:00');
+        $this->actingAs($requester)->patch(route('it-support-requests.reopen', $supportRequest), ['reason' => 'It returned.'])->assertRedirect();
+
+        Carbon::setTestNow('2026-06-13 01:00:00');
+        $this->actingAs($technician)->patch(route('it-support-requests.start', $supportRequest))->assertRedirect();
+        $this->patch(route('it-support-requests.resolve', $supportRequest), ['resolution_notes' => 'Second fix.'])->assertRedirect();
+        $this->actingAs($requester)->patch(route('it-support-requests.complete', $supportRequest))->assertRedirect();
+    } finally {
+        Carbon::setTestNow();
+    }
+
+    $expected = ['claim' => '1 hour', 'completion' => '3 days'];
+    $this->actingAs(reportAdmin())
+        ->get(route('reports.index', ['preset' => 'custom', 'start' => '2026-06-01', 'end' => '2026-06-30', 'tab' => 'turnaround']))
+        ->assertOk()
+        ->assertViewHas('turnaround', fn (array $turnaround): bool => $turnaround['types']['Network support'] === $expected
+            && $turnaround['technicians'][$technician->full_name] === $expected);
+});
+
+it('measures response from the first pickup and work time from the last pickup', function (string $firstAction, string $lastAction) {
+    $technician = User::factory()->create(['division' => Division::EDP, 'role' => Role::Staff]);
+    $type = RequestType::factory()->create(['name' => 'Network support']);
+    $supportRequest = SupportRequest::factory()->create([
+        'request_types_id' => $type->getKey(),
+        'assigned_technician_id' => $technician->getKey(),
+        'requested_at' => '2026-06-10 00:00:00',
+        'assigned_at' => '2026-06-10 06:00:00',
+        'completed_at' => '2026-06-10 07:00:00',
+        'status' => ItSupportRequestStatus::Closed,
+    ]);
+    foreach ([$firstAction => '2026-06-10 01:00:00', $lastAction => '2026-06-10 05:00:00'] as $action => $pickedUpAt) {
+        RequestLog::create(['requests_id' => $supportRequest->getKey(), 'action' => $action, 'created_at' => $pickedUpAt]);
+    }
+
+    $this->actingAs(reportAdmin())
+        ->get(route('reports.index', ['preset' => 'custom', 'start' => '2026-06-01', 'end' => '2026-06-30', 'tab' => 'turnaround']))
+        ->assertOk()
+        ->assertViewHas('turnaround', fn (array $turnaround): bool => $turnaround['types']['Network support'] === ['claim' => '1 hour', 'completion' => '2 hours']);
+})->with([
+    'legacy assignment then claim' => ['assigned', 'claimed'],
+    'legacy assignment then reassignment' => ['assigned', 'reassigned'],
+]);
 
 it('summarizes all request statuses for the received date range', function () {
     $admin = reportAdmin();
