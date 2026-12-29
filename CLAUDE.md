@@ -11,7 +11,8 @@ Laravel 12, Livewire 3 / Volt, Blade, Tailwind CSS 3, Vite 7, Pest 3. No API and
 
 ## Commands
 
-- Dev (server, queue, logs, Vite): `composer dev`
+- Dev (server, queue, Vite): `composer dev`. Laravel Pail is left out because it needs `pcntl`, which Windows lacks.
+- Watch logs (PowerShell): `Get-Content storage\logs\laravel.log -Wait -Tail 50`
 - Tests: `composer test`, or one file: `php vendor/bin/pest tests/Feature/ReportsTest.php`
 - Format only files you changed: `vendor/bin/pint <files>`
 - Build assets: `npm run build`
@@ -19,7 +20,8 @@ Laravel 12, Livewire 3 / Volt, Blade, Tailwind CSS 3, Vite 7, Pest 3. No API and
 
 ## Database safety
 
-- The local `.env` may point to a shared SQL Server. Check the target before any command that connects to it.
+- The SQL Server database in `.env` is a development database with no real users yet (as of 2026-12-29).
+  Migrations still need the user's explicit approval. Check the target before any command that connects to it.
 - Never run `migrate`, `migrate:fresh`, `migrate:rollback`, `db:wipe` or seeders without explicit approval.
 - Tests use in-memory SQLite, set in `phpunit.xml`. Do not run `config:cache` or `optimize` in development:
   cached config overrides those settings, so `RefreshDatabase` could wipe the real database.
