@@ -50,7 +50,7 @@ it('smoke loads intake, assigned work, and unclaimed request details for an acti
     $this->actingAs($technician)
         ->get(route('edp.it-support-requests.index'))->assertOk()
         ->assertSee($supportRequest->ticket_no)
-        ->assertSee('Claim');
+        ->assertSee('Take ticket');
     $this->get(route('edp.assigned-requests.index'))->assertOk();
-    $this->get(route('it-support-requests.show', $supportRequest))->assertOk()->assertSee('Claim');
+    $this->get(route('it-support-requests.show', $supportRequest))->assertOk()->assertSee('Take ticket');
 });

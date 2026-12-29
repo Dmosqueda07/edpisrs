@@ -40,7 +40,31 @@ class ReportsController extends Controller
         $base = fn () => DB::table('support_requests')->where('requested_at', '>=', $from)->where('requested_at', '<', $until);
         $divisionRows = (clone $base())->select('division', DB::raw('COUNT(*) as total'))->groupBy('division')->orderBy('division')->get();
         $typeRows = (clone $base())->leftJoin('request_types', 'support_requests.request_types_id', '=', 'request_types.request_types_id')
-            ->select('request_types.name as name', DB::raw('COUNT(*) as total'))->groupBy('request_types.name')->orderByDesc('total')->orderBy('name')->get();
+            ->select('support_requests.request_types_id', 'request_types.name as name', DB::raw('COUNT(*) as total'))
+            ->groupBy('support_requests.request_types_id', 'request_types.name')
+            ->orderByDesc('total')
+            ->orderBy('name')
+            ->get();
+        $typeReopenMetrics = DB::table('request_logs')
+            ->join('support_requests', 'request_logs.requests_id', '=', 'support_requests.requests_id')
+            ->where('request_logs.action', 'reopened')
+            ->where('support_requests.requested_at', '>=', $from)
+            ->where('support_requests.requested_at', '<', $until)
+            ->select('support_requests.request_types_id')
+            ->selectRaw('COUNT(*) AS reopen_count')
+            ->selectRaw('COUNT(DISTINCT request_logs.requests_id) AS reopened_requests')
+            ->groupBy('support_requests.request_types_id')
+            ->get()
+            ->keyBy('request_types_id');
+        $typeRows->transform(function ($row) use ($typeReopenMetrics): object {
+            $metrics = $typeReopenMetrics->get($row->request_types_id);
+            $row->reopen_count = (int) ($metrics->reopen_count ?? 0);
+            $row->reopen_rate = (int) $row->total > 0
+                ? (int) round(((int) ($metrics->reopened_requests ?? 0) / (int) $row->total) * 1000) / 10
+                : 0;
+
+            return $row;
+        });
 
         $statusRows = (clone $base())->select('status', DB::raw('COUNT(*) as total'))->groupBy('status')->get();
         $statusCounts = [];

@@ -33,7 +33,11 @@ class AssignedItSupportRequests extends Component
         ]);
 
         $query = SupportRequest::query()
-            ->with(['requester', 'technician', 'requestType'])->withCount('attachments')
+            ->with(['requester', 'technician', 'requestType', 'followUpOf', 'followUps'])
+            ->withCount([
+                'attachments',
+                'logs as reopen_count' => fn ($query) => $query->where('action', 'reopened'),
+            ])
             ->where('assigned_technician_id', auth()->id())
             ->when($this->status !== '', fn ($query) => $query->where('status', $this->status));
 

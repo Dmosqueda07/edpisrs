@@ -33,7 +33,12 @@ class MyItSupportRequests extends Component
         ]);
 
         return view('livewire.my-it-support-requests', [
-            'requests' => $user->itSupportRequests()->with(['technician', 'requestType'])->withCount('attachments')
+            'requests' => $user->itSupportRequests()
+                ->with(['technician', 'requestType', 'followUpOf', 'followUps'])
+                ->withCount([
+                    'attachments',
+                    'logs as reopen_count' => fn ($query) => $query->where('action', 'reopened'),
+                ])
                 ->when($this->status !== '', fn ($query) => $query->where('status', $this->status))
                 ->orderByRaw('COALESCE(requested_at, created_at) ASC')
                 ->orderBy('requests_id')

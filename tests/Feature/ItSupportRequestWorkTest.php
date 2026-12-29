@@ -47,6 +47,8 @@ it('enforces the technician work lifecycle and stores resolution notes', functio
         ->and($supportRequest->resolved_by_user_id)->toBe($technician->user_id)
         ->and($supportRequest->resolved_at)->not->toBeNull()
         ->and($supportRequest->resolution_notes)->toBe('Replaced the faulty power supply and verified startup.')
+        ->and($supportRequest->logs()->where('action', 'resolved')->value('remarks'))
+        ->toBe('Replaced the faulty power supply and verified startup.')
         ->and($supportRequest->logs()->where('action', 'resolved')->value('from_status'))
         ->toBe(ItSupportRequestStatus::InProgress->value);
 
@@ -63,6 +65,7 @@ it('enforces the technician work lifecycle and stores resolution notes', functio
     expect($supportRequest->fresh()->status)->toBe(ItSupportRequestStatus::Closed)
         ->and($supportRequest->fresh()->closed_at)->not->toBeNull()
         ->and($supportRequest->fresh()->requester_confirmed_at)->not->toBeNull()
+        ->and($supportRequest->fresh()->completed_at)->not->toBeNull()
         ->and($supportRequest->logs()->where('action', 'requester_confirmed')->value('to_status'))
         ->toBe(ItSupportRequestStatus::Closed->value);
 });

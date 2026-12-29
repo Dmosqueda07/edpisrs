@@ -33,14 +33,14 @@ it('gives active EDP technicians view and claim access to intake without admin a
         ->get(route('edp.it-support-requests.index'))
         ->assertOk()
         ->assertSee($supportRequest->ticket_no)
-        ->assertSee('Claim')
+        ->assertSee('Take ticket')
         ->assertDontSee('edp.it-support-requests.assign')
         ->assertDontSee('Reassign')
         ->assertDontSee('open</option>');
 
     $this->get(route('it-support-requests.show', $supportRequest))
         ->assertOk()
-        ->assertSee('Claim')
+        ->assertSee('Take ticket')
         ->assertDontSee('edp.it-support-requests.assign')
         ->assertDontSee('Priority');
 
@@ -98,10 +98,10 @@ it('allows only one technician to win a double-claim race and tells the loser wh
         ->from(route('it-support-requests.show', $supportRequest))
         ->patch(route('edp.it-support-requests.claim', $supportRequest))
         ->assertRedirect(route('it-support-requests.show', $supportRequest))
-        ->assertSessionHas('error', 'Already claimed by Alex Winner');
+        ->assertSessionHas('error', 'Already taken by Alex Winner');
     $this->get(route('it-support-requests.show', $supportRequest))
         ->assertOk()
-        ->assertSee('Already claimed by Alex Winner');
+        ->assertSee('Already taken by Alex Winner');
 
     expect($supportRequest->fresh()->assigned_technician_id)->toBe($firstTechnician->getKey())
         ->and($supportRequest->logs()->where('action', 'claimed')->count())->toBe(1);
@@ -119,7 +119,7 @@ it('does not allow claims of cancelled, resolved, closed, or otherwise unavailab
     $this->actingAs($technician)
         ->patch(route('edp.it-support-requests.claim', $supportRequest))
         ->assertRedirect()
-        ->assertSessionHas('error', 'This request is no longer available to claim.');
+        ->assertSessionHas('error', 'This request is no longer available to take.');
 
     expect($supportRequest->fresh()->assigned_technician_id)->toBeNull()
         ->and($supportRequest->fresh()->status)->toBe($status);

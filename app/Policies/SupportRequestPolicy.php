@@ -118,11 +118,25 @@ class SupportRequestPolicy
 
     public function reopen(User $user, SupportRequest $itSupportRequest): bool
     {
+        if ($itSupportRequest->status !== ItSupportRequestStatus::Resolved
+            || $itSupportRequest->resolved_at === null
+            || $itSupportRequest->resolved_at->lessThan(now()->subDays(3))
+            || $itSupportRequest->assigned_technician_id === null) {
+            return false;
+        }
+
         return $this->sameUserId($itSupportRequest->requester_user_id, $user)
-            && $itSupportRequest->status === ItSupportRequestStatus::Resolved
-            && $itSupportRequest->resolved_at !== null
-            && $itSupportRequest->resolved_at->greaterThanOrEqualTo(now()->subDays(3))
-            && $itSupportRequest->assigned_technician_id !== null;
+            || ($this->sameUserId($itSupportRequest->resolved_by_user_id, $user) && $this->isTechnician($user))
+            || $this->isAdministrator($user);
+    }
+
+    public function followUp(User $user, SupportRequest $itSupportRequest): bool
+    {
+        return $this->sameUserId($itSupportRequest->requester_user_id, $user)
+            && ($itSupportRequest->status === ItSupportRequestStatus::Closed
+                || ($itSupportRequest->status === ItSupportRequestStatus::Resolved
+                    && $itSupportRequest->resolved_at !== null
+                    && $itSupportRequest->resolved_at->lessThan(now()->subDays(3))));
     }
 
     public function addProof(User $user, SupportRequest $itSupportRequest): bool

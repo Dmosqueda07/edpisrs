@@ -5,6 +5,7 @@ use App\Enums\ItSupportRequestStatus;
 use App\Enums\Role;
 use App\Models\SupportRequest;
 use App\Models\RequestType;
+use App\Models\RequestLog;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -84,6 +85,41 @@ it('orders request type counts from highest to lowest', function () {
 
     $this->actingAs($admin)->get(route('reports.index', ['preset' => 'custom', 'start' => '2026-06-01', 'end' => '2026-06-30', 'tab' => 'type']))
         ->assertOk()->assertSeeInOrder(['Password reset', 'New equipment'])->assertSee('3');
+});
+
+it('reports reopen events and the percentage of requests reopened by type', function () {
+    $admin = reportAdmin();
+    $requester = User::factory()->create();
+    $type = RequestType::factory()->create(['name' => 'Network support']);
+    $requests = collect(range(1, 3))->map(fn () => SupportRequest::factory()->for($requester, 'requester')->create([
+        'request_types_id' => $type->getKey(),
+        'requested_at' => '2026-06-15 12:00:00',
+    ]));
+
+    foreach ([1, 2] as $index) {
+        RequestLog::create([
+            'requests_id' => $requests[0]->getKey(),
+            'user_id' => $admin->getKey(),
+            'action' => 'reopened',
+            'from_status' => ItSupportRequestStatus::Resolved->value,
+            'to_status' => ItSupportRequestStatus::Assigned->value,
+            'remarks' => 'Follow-up needed.',
+        ]);
+    }
+
+    $this->actingAs($admin)
+        ->get(route('reports.index', [
+            'preset' => 'custom',
+            'start' => '2026-06-01',
+            'end' => '2026-06-30',
+            'tab' => 'type',
+        ]))
+        ->assertOk()
+        ->assertSee('Reopens')
+        ->assertSee('Reopen rate')
+        ->assertSee('Network support')
+        ->assertSee('33.3%')
+        ->assertSee('2');
 });
 
 it('shows plain language turnaround averages per type and technician', function () {

@@ -18,6 +18,7 @@
         ? strtoupper(substr($technician->first_name ?? '', 0, 1).substr($technician->last_name ?? '', 0, 1))
         : '';
     $attachmentCount = (int) ($supportRequest->attachments_count ?? $supportRequest->attachments?->count() ?? 0);
+    $reopenCount = (int) ($supportRequest->reopen_count ?? 0);
 @endphp
 
 <article tabindex="0" data-request-modal-url="{{ route('it-support-requests.show', $supportRequest) }}" wire:key="support-request-{{ $supportRequest->getKey() }}"
@@ -26,6 +27,20 @@
         <span class="whitespace-nowrap text-sm font-semibold text-gray-900">{{ $supportRequest->ticket_no }}</span>
         <span class="inline-flex shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold {{ $statusClass }}">{{ Illuminate\Support\Str::headline($supportRequest->status->value) }}</span>
     </div>
+    @if ($reopenCount > 0)
+        <span class="mt-2 inline-flex w-fit rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-800">Reopened · {{ $reopenCount }}</span>
+    @endif
+    @if ($supportRequest->followUpOf)
+        <p class="mt-2 text-xs text-blue-800">
+            <a href="{{ route('it-support-requests.show', $supportRequest->followUpOf) }}" class="font-semibold underline" onclick="event.stopPropagation()">Follow-up of {{ $supportRequest->followUpOf->ticket_no }}</a>
+        </p>
+    @elseif ($supportRequest->followUps->isNotEmpty())
+        @foreach ($supportRequest->followUps as $followUp)
+            <p class="mt-2 text-xs text-blue-800">
+                <a href="{{ route('it-support-requests.show', $followUp) }}" class="font-semibold underline" onclick="event.stopPropagation()">Follow-up of {{ $supportRequest->ticket_no }}: {{ $followUp->ticket_no }}</a>
+            </p>
+        @endforeach
+    @endif
 
     <h3 class="mt-3 line-clamp-2 min-h-[2.5rem] text-base font-semibold leading-5 text-gray-900" title="{{ $title }}">{{ $title }}</h3>
     <p class="mt-1 text-xs font-medium text-gray-600">{{ $typeName }}</p>
@@ -63,7 +78,7 @@
             <form method="POST" action="{{ route('edp.it-support-requests.claim', $supportRequest) }}" class="shrink-0" onclick="event.stopPropagation()">
                 @csrf
                 @method('PATCH')
-                <button type="submit" class="rounded-md border border-blue-200 px-3 py-1.5 text-sm font-medium text-blue-800 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500">Claim</button>
+                <button type="submit" class="rounded-md border border-blue-200 px-3 py-1.5 text-sm font-medium text-blue-800 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500">Take ticket</button>
             </form>
         @endcan
     </div>

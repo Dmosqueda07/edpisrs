@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\RequestType;
+use App\Models\SupportRequest;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -10,7 +11,19 @@ class StoreItSupportRequestRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() !== null;
+        if (! $this->user()) {
+            return false;
+        }
+
+        if (! $this->filled('follow_up_of')) {
+            return true;
+        }
+
+        $original = SupportRequest::query()->find($this->input('follow_up_of'));
+
+        return $original !== null
+            && $this->user()->can('followUp', $original)
+            && (string) $original->request_types_id === (string) $this->input('request_type_id');
     }
 
     /**
@@ -21,6 +34,9 @@ class StoreItSupportRequestRequest extends FormRequest
         $requestType = RequestType::query()->find($this->input('request_type_id'));
         $definition = collect(config('request_forms.request_types'))
             ->firstWhere('key', $requestType?->key);
+        $followUpOf = $this->filled('follow_up_of')
+            ? SupportRequest::query()->find($this->input('follow_up_of'))
+            : null;
         $allowedAnswerKeys = collect($definition['fields'] ?? [])
             ->pluck('key')
             ->all();
@@ -29,8 +45,15 @@ class StoreItSupportRequestRequest extends FormRequest
             'request_type_id' => [
                 'required',
                 'integer',
-                Rule::exists('request_types', 'request_types_id')->where('is_active', true),
+                Rule::exists('request_types', 'request_types_id')->where(function ($query) use ($followUpOf): void {
+                    $query->where('is_active', true);
+
+                    if ($followUpOf) {
+                        $query->orWhere('request_types_id', $followUpOf->request_types_id);
+                    }
+                }),
             ],
+            'follow_up_of' => ['nullable', 'integer', Rule::exists('support_requests', 'requests_id')],
             'answers' => $allowedAnswerKeys === []
                 ? ['required', 'array', Rule::in([])]
                 : ['required', 'array:'.implode(',', $allowedAnswerKeys)],

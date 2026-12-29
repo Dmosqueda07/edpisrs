@@ -41,6 +41,7 @@ class SupportRequest extends Model
         'resolved_by_user_id',
         'resolved_at',
         'completed_at',
+        'follow_up_of_requests_id',
     ];
 
     protected function casts(): array
@@ -119,6 +120,16 @@ class SupportRequest extends Model
     public function technician(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_technician_id', 'user_id');
+    }
+
+    public function followUpOf(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'follow_up_of_requests_id', 'requests_id');
+    }
+
+    public function followUps(): HasMany
+    {
+        return $this->hasMany(self::class, 'follow_up_of_requests_id', 'requests_id');
     }
 
     public function resolver(): BelongsTo

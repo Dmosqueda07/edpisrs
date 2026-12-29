@@ -20,6 +20,8 @@ class ActivityLogController extends Controller
         'requester_confirmed' => 'Confirmed completion',
         'cancelled' => 'Cancelled the request',
         'reopened' => 'Reopened the request',
+        'auto_released' => 'Automatically released the request to the queue',
+        'auto_closed' => 'Automatically closed the request',
         'attachment_uploaded' => 'Uploaded an attachment',
         'submitted' => 'Submitted the request',
     ];

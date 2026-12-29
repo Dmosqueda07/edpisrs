@@ -17,6 +17,9 @@
             </div>
             <div class="flex shrink-0 flex-wrap gap-2">
                 <span class="inline-flex rounded-full px-2.5 py-1 text-xs font-semibold {{ $statusColor }}">{{ \Illuminate\Support\Str::headline($supportRequest->status->value) }}</span>
+                @if ($supportRequest->reopen_count > 0)
+                    <span class="inline-flex rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-800">Reopened · {{ $supportRequest->reopen_count }}</span>
+                @endif
             </div>
         </div>
     </x-slot>
@@ -25,6 +28,20 @@
         <div class="max-w-4xl mx-auto sm:px-6 lg:px-8 space-y-6">
             <div id="request-detail-metadata" class="hidden" data-ticket="{{ $supportRequest->ticket_no ?? '#'.$supportRequest->getKey() }}" data-summary="{{ $displayTitle }}" data-type="{{ $supportRequest->support_type }}" data-status="{{ \Illuminate\Support\Str::headline($supportRequest->status->value) }}" data-status-class="{{ $statusColor }}"></div>
             <div id="request-modal-content" class="space-y-6">
+            @if ($supportRequest->reopen_count > 0)
+                <div class="inline-flex rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-800">Reopened · {{ $supportRequest->reopen_count }}</div>
+            @endif
+            @if ($supportRequest->followUpOf)
+                <p class="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+                    <a href="{{ route('it-support-requests.show', $supportRequest->followUpOf) }}" class="font-semibold underline">Follow-up of {{ $supportRequest->followUpOf->ticket_no }}</a>
+                </p>
+            @elseif ($supportRequest->followUps->isNotEmpty())
+                @foreach ($supportRequest->followUps as $followUp)
+                    <p class="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+                        <a href="{{ route('it-support-requests.show', $followUp) }}" class="font-semibold underline">Follow-up of {{ $supportRequest->ticket_no }}: {{ $followUp->ticket_no }}</a>
+                    </p>
+                @endforeach
+            @endif
             @if (session('status'))
                 <div class="rounded-md bg-green-50 p-4 text-sm text-green-800" role="status">{{ session('status') }}</div>
             @endif
@@ -153,7 +170,7 @@
                     @csrf
                     @method('PATCH')
                     <button type="submit" class="rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">
-                        Claim
+                        Take ticket
                     </button>
                 </form>
             @endcan
@@ -246,10 +263,14 @@
                     @csrf
                     @method('PATCH')
                     <label for="reopen-reason" class="block text-sm font-medium text-gray-700">Reason for reopening (required)</label>
-                    <textarea id="reopen-reason" name="reason" rows="2" required maxlength="2000" class="block w-full rounded-md border-gray-300 shadow-sm">{{ old('reason') }}</textarea>
+                    <textarea id="reopen-reason" name="reason" rows="2" required maxlength="300" class="block w-full rounded-md border-gray-300 shadow-sm">{{ old('reason') }}</textarea>
                     @error('reason') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
-                    <button type="submit" class="rounded-md bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800">Reopen request</button>
+                    <button type="submit" class="rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Reopen request</button>
                 </form>
+            @endcan
+
+            @can('followUp', $supportRequest)
+                <a data-request-footer-action href="{{ route('it-support-requests.create', ['follow_up_of' => $supportRequest->getKey()]) }}" class="inline-flex rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Submit a follow-up</a>
             @endcan
 
             <div class="flex justify-between">

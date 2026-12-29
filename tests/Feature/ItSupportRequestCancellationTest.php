@@ -3,10 +3,13 @@
 use App\Enums\ItSupportRequestStatus;
 use App\Enums\Role;
 use App\Models\SupportRequest;
+use App\Models\RequestType;
 use App\Models\User;
+use App\Notifications\RequestReopened;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
@@ -105,8 +108,12 @@ it('does not allow cancellation after resolution or repeated cancellation', func
 it('allows the requester to reopen a resolved request within three days with a reason and the same technician', function () {
     Carbon::setTestNow('2026-10-08 10:00:00');
     try {
+        Notification::fake();
         $requester = User::factory()->create();
-        $technician = User::factory()->create();
+        $technician = User::factory()->create([
+            'division' => \App\Enums\Division::EDP,
+            'role' => Role::Staff,
+        ]);
         $supportRequest = SupportRequest::factory()
             ->for($requester, 'requester')
             ->create([
@@ -114,6 +121,9 @@ it('allows the requester to reopen a resolved request within three days with a r
                 'status' => ItSupportRequestStatus::Resolved,
                 'resolved_at' => now()->subDays(2),
                 'resolved_by_user_id' => $technician->user_id,
+                'completed_at' => now()->subDays(2),
+                'requester_confirmed_at' => now()->subDays(2),
+                'resolution_notes' => 'The first repair resolved the issue.',
             ]);
 
         $this->actingAs($requester)
@@ -124,13 +134,59 @@ it('allows the requester to reopen a resolved request within three days with a r
         expect($supportRequest->fresh()->status)->toBe(ItSupportRequestStatus::Assigned)
             ->and($supportRequest->fresh()->assigned_technician_id)->toBe($technician->user_id)
             ->and($supportRequest->fresh()->resolved_at)->toBeNull()
+            ->and($supportRequest->fresh()->completed_at)->toBeNull()
+            ->and($supportRequest->fresh()->requester_confirmed_at)->toBeNull()
             ->and($reopenLog->from_status)->toBe(ItSupportRequestStatus::Resolved->value)
             ->and($reopenLog->to_status)->toBe(ItSupportRequestStatus::Assigned->value)
-            ->and($reopenLog->remarks)->toBe('The issue returned.');
+            ->and($reopenLog->remarks)->toContain('Reason: The issue returned.')
+            ->and($reopenLog->remarks)->toContain('The first repair resolved the issue.');
+
+        Notification::assertSentTo($requester, RequestReopened::class);
+        Notification::assertSentTo($technician, RequestReopened::class);
+        $this->actingAs($technician)
+            ->get(route('it-support-requests.show', $supportRequest))
+            ->assertOk()
+            ->assertSee('Reopened · 1');
+        $this->get(route('edp.it-support-requests.index', ['tab' => 'assigned']))
+            ->assertOk()
+            ->assertSee('Reopened · 1');
     } finally {
         Carbon::setTestNow();
     }
 });
+
+it('allows the resolving technician and active administrators to reopen within three days', function (Role $role) {
+    Carbon::setTestNow('2026-10-08 10:00:00');
+    try {
+        $requester = User::factory()->create();
+        $technician = User::factory()->create([
+            'division' => \App\Enums\Division::EDP,
+            'role' => Role::Staff,
+        ]);
+        $supportRequest = SupportRequest::factory()->for($requester, 'requester')->create([
+            'assigned_technician_id' => $technician->getKey(),
+            'resolved_by_user_id' => $technician->getKey(),
+            'status' => ItSupportRequestStatus::Resolved,
+            'resolved_at' => now()->subDay(),
+        ]);
+        $actor = in_array($role, [Role::Administrator, Role::SuperAdministrator], true)
+            ? User::factory()->create(['role' => $role])
+            : $technician;
+
+        $this->actingAs($actor)
+            ->patch(route('it-support-requests.reopen', $supportRequest), ['reason' => str_repeat('r', 301)])
+            ->assertSessionHasErrors('reason');
+
+        $this->patch(route('it-support-requests.reopen', $supportRequest), ['reason' => 'Reopen for further work.'])
+            ->assertRedirect(route('it-support-requests.show', $supportRequest));
+    } finally {
+        Carbon::setTestNow();
+    }
+})->with([
+    'resolving technician' => [Role::Staff],
+    'administrator' => [Role::Administrator],
+    'super administrator' => [Role::SuperAdministrator],
+]);
 
 it('requires a reopen reason and denies other users or requests outside three days', function () {
     Carbon::setTestNow('2026-10-08 10:00:00');
@@ -157,10 +213,69 @@ it('requires a reopen reason and denies other users or requests outside three da
             ->patch(route('it-support-requests.reopen', $recentRequest), ['reason' => 'Wrong requester.'])
             ->assertForbidden();
 
+        $otherTechnician = User::factory()->create([
+            'division' => \App\Enums\Division::EDP,
+            'role' => Role::Staff,
+        ]);
+        $recentRequest->update(['resolved_by_user_id' => $technician->getKey()]);
+        $this->actingAs($otherTechnician)
+            ->patch(route('it-support-requests.reopen', $recentRequest), ['reason' => 'Not the resolver.'])
+            ->assertForbidden();
+
         $this->actingAs($requester)
             ->patch(route('it-support-requests.reopen', $expiredRequest), ['reason' => 'Too late.'])
             ->assertForbidden();
+
+        $this->get(route('it-support-requests.show', $expiredRequest))
+            ->assertOk()
+            ->assertSee('Submit a follow-up');
     } finally {
         Carbon::setTestNow();
     }
+});
+
+it('submits a follow-up with the original type, answers, and linked ticket references', function () {
+    $requester = User::factory()->create();
+    $type = RequestType::factory()->create([
+        'key' => 'check-repair-computer',
+        'name' => 'Check / Repair Computer',
+    ]);
+    $original = SupportRequest::factory()->for($requester, 'requester')->create([
+        'request_types_id' => $type->getKey(),
+        'summary' => 'Computer will not start',
+        'answers' => ['details' => 'The power light blinks twice.'],
+        'status' => ItSupportRequestStatus::Closed,
+    ]);
+
+    $this->actingAs($requester)
+        ->get(route('it-support-requests.show', $original))
+        ->assertOk()
+        ->assertSee('Submit a follow-up');
+    $this->patch(route('it-support-requests.reopen', $original), ['reason' => 'It is closed.'])
+        ->assertForbidden();
+
+    $this->get(route('it-support-requests.create', ['follow_up_of' => $original->getKey()]))
+        ->assertOk()
+        ->assertSee('value="Computer will not start"', false)
+        ->assertSee('The power light blinks twice.');
+
+    $type->update(['is_active' => false]);
+    $this->post(route('it-support-requests.store'), [
+        'follow_up_of' => $original->getKey(),
+        'summary' => 'Computer still will not start',
+        'request_type_id' => $type->getKey(),
+        'answers' => ['details' => 'The power light still blinks twice.'],
+        'certification' => '1',
+    ])->assertRedirect();
+
+    $followUp = SupportRequest::query()->where('follow_up_of_requests_id', $original->getKey())->firstOrFail();
+    expect($followUp->request_types_id)->toBe($original->request_types_id)
+        ->and($followUp->answers)->toBe(['details' => 'The power light still blinks twice.']);
+
+    $this->get(route('it-support-requests.show', $followUp))
+        ->assertOk()
+        ->assertSee('Follow-up of '.$original->ticket_no);
+    $this->get(route('it-support-requests.show', $original))
+        ->assertOk()
+        ->assertSee('Follow-up of '.$original->ticket_no.': '.$followUp->ticket_no);
 });

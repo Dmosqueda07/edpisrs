@@ -1,11 +1,14 @@
 <div class="bg-white shadow-sm sm:rounded-lg p-6">
     <form method="POST" action="{{ route('it-support-requests.store') }}" enctype="multipart/form-data" class="space-y-8">
         @csrf
+        @if ($followUpOf)
+            <input type="hidden" name="follow_up_of" value="{{ $followUpOf->getKey() }}">
+        @endif
 
         <section>
             <label for="request-short-title" class="block text-lg font-medium text-gray-900">Short title <span aria-hidden="true">*</span></label>
             <p class="mt-1 text-sm text-gray-600">Briefly describe the issue or assistance you need.</p>
-            <input id="request-short-title" name="summary" type="text" required maxlength="120" value="{{ old('summary') }}"
+            <input id="request-short-title" name="summary" type="text" required maxlength="120" value="{{ old('summary', $summary) }}"
                 placeholder="Example: Printer on the 2nd floor won't print"
                 class="mt-2 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-600 focus:ring-blue-600">
             @error('summary')
@@ -36,7 +39,7 @@
                     @foreach ($requestTypes as $type)
                         <label class="flex items-start gap-3 rounded-md border border-gray-200 p-3 hover:border-blue-400">
                             <input type="radio" name="request_type_id" value="{{ $type->getKey() }}" wire:model.live="requestTypeId"
-                                @checked((string) old('request_type_id') === (string) $type->getKey())
+                                @checked((string) old('request_type_id', $requestTypeId) === (string) $type->getKey())
                                 required
                                 class="mt-1 border-gray-300 text-blue-700 focus:ring-blue-600">
                             <span class="text-sm text-gray-800">{{ $type->name }}</span>
@@ -54,7 +57,7 @@
                         {{ $field['label'] }} <span aria-hidden="true">*</span>
                     </label>
                     <textarea id="answer-{{ $field['key'] }}" name="answers[{{ $field['key'] }}]" rows="5" required
-                        class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-600 focus:ring-blue-600">{{ old('answers.'.$field['key'], old('details')) }}</textarea>
+                        class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-600 focus:ring-blue-600">{{ old('answers.'.$field['key'], $prefillAnswers[$field['key']] ?? old('details')) }}</textarea>
                     @error('answers.'.$field['key'])
                         <p class="mt-2 text-sm text-red-600">{{ $message }}</p>
                     @enderror

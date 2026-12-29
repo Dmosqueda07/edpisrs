@@ -9,6 +9,7 @@ use App\Models\RequestAttachment;
 use App\Models\RequestType;
 use App\Models\SupportRequest;
 use App\Notifications\RequestClaimed;
+use App\Notifications\RequestReopened;
 use App\Services\ItSupportRequestAuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -16,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 use RuntimeException;
@@ -24,9 +26,15 @@ use Throwable;
 
 class ItSupportRequestController extends Controller
 {
-    public function create(): View
+    public function create(Request $request): View
     {
-        return view('it-support-requests.create');
+        $followUpOf = null;
+        if ($request->filled('follow_up_of')) {
+            $followUpOf = SupportRequest::query()->findOrFail($request->integer('follow_up_of'));
+            $this->authorize('followUp', $followUpOf);
+        }
+
+        return view('it-support-requests.create', compact('followUpOf'));
     }
 
     public function index(): View
@@ -93,17 +101,17 @@ class ItSupportRequestController extends Controller
             $currentRequest = $itSupportRequest->fresh('technician');
 
             if ($currentRequest?->technician) {
-                return back()->with('error', "Already claimed by {$currentRequest->technician->full_name}");
+                return back()->with('error', "Already taken by {$currentRequest->technician->full_name}");
             }
 
-            return back()->with('error', 'This request is no longer available to claim.');
+            return back()->with('error', 'This request is no longer available to take.');
         }
 
         $claimedRequest->requester()->firstOrFail()->notify(new RequestClaimed($claimedRequest));
 
         return redirect()
             ->route('edp.it-support-requests.index')
-            ->with('status', "Ticket {$claimedRequest->ticket_no} claimed.");
+            ->with('status', "Ticket {$claimedRequest->ticket_no} taken.");
     }
 
     public function release(
@@ -151,6 +159,11 @@ class ItSupportRequestController extends Controller
             'resolver',
             'technician',
             'requestType',
+            'followUpOf',
+            'followUps',
+        ]);
+        $itSupportRequest->loadCount([
+            'logs as reopen_count' => fn ($query) => $query->where('action', 'reopened'),
         ]);
         $definition = collect(config('request_forms.request_types'))
             ->firstWhere('key', $itSupportRequest->requestType?->key);
@@ -225,7 +238,14 @@ class ItSupportRequestController extends Controller
             $lockedRequest->resolved_by_user_id = $request->user()->getKey();
             $lockedRequest->resolved_at = now();
             $lockedRequest->save();
-            $auditLogger->record($lockedRequest, $request->user(), 'resolved', $fromStatus, $lockedRequest->status);
+            $auditLogger->record(
+                $lockedRequest,
+                $request->user(),
+                'resolved',
+                $fromStatus,
+                $lockedRequest->status,
+                $validated['resolution_notes'],
+            );
 
             return redirect()->route('it-support-requests.show', $lockedRequest);
         });
@@ -299,6 +319,7 @@ class ItSupportRequestController extends Controller
 
             $lockedRequest->status = ItSupportRequestStatus::Closed;
             $lockedRequest->closed_at = now();
+            $lockedRequest->completed_at = $lockedRequest->closed_at;
             $lockedRequest->requester_confirmed_at = now();
             $lockedRequest->save();
             $auditLogger->record($lockedRequest, $request->user(), 'requester_confirmed', $fromStatus, $lockedRequest->status);
@@ -348,32 +369,51 @@ class ItSupportRequestController extends Controller
         ItSupportRequestAuditLogger $auditLogger,
     ): RedirectResponse {
         $validated = $request->validate([
-            'reason' => ['required', 'string', 'max:2000'],
+            'reason' => ['required', 'string', 'max:300'],
         ]);
 
-        return DB::transaction(function () use ($request, $itSupportRequest, $auditLogger, $validated): RedirectResponse {
+        $reopenedRequest = DB::transaction(function () use ($request, $itSupportRequest, $auditLogger, $validated): SupportRequest {
             $lockedRequest = SupportRequest::query()->whereKey($itSupportRequest->getKey())->lockForUpdate()->firstOrFail();
             $this->authorize('reopen', $lockedRequest);
             $fromStatus = $lockedRequest->status;
+            $previousResolutionNotes = $lockedRequest->resolution_notes;
+            $reopenedAt = now();
             $lockedRequest->status = ItSupportRequestStatus::Assigned;
             $lockedRequest->closed_at = null;
             $lockedRequest->requester_confirmed_at = null;
+            $lockedRequest->completed_at = null;
             $lockedRequest->resolved_at = null;
             $lockedRequest->resolved_by_user_id = null;
             $lockedRequest->started_at = null;
+            $lockedRequest->assigned_at = $reopenedAt;
             $lockedRequest->resolution_notes = null;
             $lockedRequest->save();
+            $remarks = "Reason: {$validated['reason']}";
+            if (filled($previousResolutionNotes)) {
+                $remarks .= "\n\nPrevious resolution notes: {$previousResolutionNotes}";
+            }
             $auditLogger->record(
                 $lockedRequest,
                 $request->user(),
                 'reopened',
                 $fromStatus,
                 $lockedRequest->status,
-                $validated['reason'],
+                $remarks,
             );
 
-            return redirect()->route('it-support-requests.show', $lockedRequest);
+            return $lockedRequest->fresh(['requester', 'technician']);
         });
+
+        $notification = new RequestReopened($reopenedRequest, $request->user(), $validated['reason']);
+        Notification::send(
+            collect([$reopenedRequest->requester, $reopenedRequest->technician])
+                ->filter()
+                ->unique(fn ($user) => (string) $user->getKey())
+                ->values(),
+            $notification,
+        );
+
+        return redirect()->route('it-support-requests.show', $reopenedRequest);
     }
 
     public function storeProofAttachment(
@@ -467,10 +507,27 @@ class ItSupportRequestController extends Controller
         ItSupportRequestAuditLogger $auditLogger,
     ): RedirectResponse {
         $user = $request->user();
-        $requestType = RequestType::active()->findOrFail($request->validated('request_type_id'));
         $storedPaths = [];
         try {
-            $supportRequest = DB::transaction(function () use ($request, $user, $requestType, $auditLogger, &$storedPaths) {
+            $followUpOfId = $request->validated('follow_up_of');
+            $supportRequest = DB::transaction(function () use ($request, $user, $followUpOfId, $auditLogger, &$storedPaths) {
+                $followUpOf = null;
+                if ($followUpOfId) {
+                    $followUpOf = SupportRequest::query()
+                        ->whereKey($followUpOfId)
+                        ->lockForUpdate()
+                        ->firstOrFail();
+                    $this->authorize('followUp', $followUpOf);
+                    abort_unless(
+                        (string) $followUpOf->request_types_id === (string) $request->validated('request_type_id'),
+                        403,
+                    );
+                }
+
+                $requestType = RequestType::query()
+                    ->whereKey($request->validated('request_type_id'))
+                    ->when($followUpOf === null, fn ($query) => $query->where('is_active', true))
+                    ->firstOrFail();
                 $status = ItSupportRequestStatus::Submitted;
                 $supportRequest = $user->itSupportRequests()->create([
                     'request_types_id' => $requestType->getKey(),
@@ -483,6 +540,7 @@ class ItSupportRequestController extends Controller
                     'requested_at' => now(),
                     'certified_at' => now(),
                     'status' => $status,
+                    'follow_up_of_requests_id' => $followUpOf?->getKey(),
                 ]);
 
                 $auditLogger->record(
@@ -491,6 +549,9 @@ class ItSupportRequestController extends Controller
                     'submitted',
                     null,
                     $status,
+                    $followUpOf
+                        ? "Follow-up of {$followUpOf->ticket_no}."
+                        : null,
                 );
 
                 foreach ($request->file('attachments', []) as $file) {

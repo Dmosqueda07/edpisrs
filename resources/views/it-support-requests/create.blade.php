@@ -24,7 +24,14 @@
                 View my requests
             </a>
 
-            <livewire:it-support-request-form />
+            @if ($followUpOf)
+                <div class="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+                    Submitting a follow-up of
+                    <a href="{{ route('it-support-requests.show', $followUpOf) }}" class="font-semibold underline">{{ $followUpOf->ticket_no }}</a>.
+                </div>
+            @endif
+
+            <livewire:it-support-request-form :follow-up-of="$followUpOf" />
         </div>
     </div>
 </x-app-layout>

@@ -23,11 +23,18 @@ it('uses the renamed request tables and primary keys and removes approval and co
         ->and(Schema::hasColumn('support_requests', 'answers'))->toBeTrue()
         ->and(Schema::hasColumn('support_requests', 'priority'))->toBeFalse()
         ->and(Schema::hasColumn('support_requests', 'request_types_id'))->toBeTrue()
+        ->and(Schema::hasColumn('support_requests', 'reopen_count'))->toBeTrue()
+        ->and(Schema::hasColumn('support_requests', 'reopened_at'))->toBeTrue()
+        ->and(Schema::hasColumn('support_requests', 'follow_up_of_requests_id'))->toBeTrue()
         ->and(Schema::hasColumn('request_attachments', 'requests_id'))->toBeTrue()
         ->and(Schema::hasColumn('request_logs', 'requests_id'))->toBeTrue()
         ->and(Schema::hasTable('it_support_request_details'))->toBeFalse()
         ->and(Schema::hasTable('it_support_request_approvals'))->toBeFalse()
         ->and(Schema::hasTable('it_support_request_comments'))->toBeFalse();
+
+    expect(collect(Schema::getIndexes('support_requests'))->contains(
+        fn (array $index): bool => $index['name'] === 'support_requests_follow_up_of_requests_id_index',
+    ))->toBeTrue();
 });
 
 it('generates ticket numbers sequentially within each request year', function () {
